@@ -25,7 +25,7 @@ export interface UISettings {
   localAiModel: string;
   systemVersion: '2.0' | '3.0';
   engineVariant: 'pro' | 'flash';
-  providerType: 'gemini' | 'openai' | 'anthropic' | 'custom';
+  providerType: 'gemini' | 'ollama' | 'openai' | 'anthropic' | 'custom';
   customEndpointUrl: string;
   customHeaderConfig: string;
 }

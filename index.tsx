@@ -1601,6 +1601,10 @@ function setupEventListeners() {
               settings.localAiModel = localAiModelInput.value.trim();
               
               if (providerTypeSelect) settings.providerType = providerTypeSelect.value as any;
+              if (settings.providerType === 'ollama') {
+                  settings.localAiUrl = settings.localAiUrl || 'http://localhost:11434';
+                  settings.localAiModel = settings.localAiModel || 'qwen3:14b';
+              }
               if (customEndpointInput) settings.customEndpointUrl = customEndpointInput.value.trim();
               if (customHeadersInput) settings.customHeaderConfig = customHeadersInput.value.trim();
 

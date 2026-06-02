@@ -25,6 +25,29 @@ To use DM OS, you must have a Google AI Studio API key.
 3. **Start Playing:** After saving your key, you can start a new game or continue an existing one.
 
 
+## Local Ollama text generation
+DM OS can route text-generation through a local Ollama server while keeping Gemini support intact.
+
+1. Start Ollama locally.
+2. Pull one of the initial target models:
+
+```bash
+ollama pull qwen3:14b
+ollama pull gemma3:12b
+```
+
+3. Launch DM OS, open Logbook > Settings, and set:
+
+```text
+Provider Type: Ollama Local
+Local AI URL: http://localhost:11434
+Local AI Model ID: qwen3:14b
+```
+
+Use `gemma3:12b` in the model field to switch models. To switch back to Gemini, set Provider Type to Google Gemini and provide a Google AI Studio API key.
+
+Current local-model limitations: file upload/multimodal analysis, Imagen character generation, and full Ollama embedding migration are intentionally deferred. Semantic memory orchestration remains active, but Ollama currently uses the existing deterministic embedding fallback unless a non-Ollama local embedding endpoint is configured.
+
 DM OS: The Living World Engine
 
 An advanced, AI‑powered Dungeon Master for immersive, long‑form Dungeons & Dragons campaigns, powered by Google Gemini.

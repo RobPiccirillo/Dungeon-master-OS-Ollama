@@ -427,16 +427,16 @@
                                     <p class="setting-description">Get your key from <a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a>. Stored locally.</p>
                                 </div>
                                 <div class="setting-item full-width">
-                                    <label for="setting-local-ai-url">Local AI / LM Studio URL</label>
+                                    <label for="setting-local-ai-url">Local AI URL</label>
                                     <div class="input-with-button">
-                                        <input type="text" id="setting-local-ai-url" placeholder="e.g., http://localhost:1234/v1">
+                                        <input type="text" id="setting-local-ai-url" placeholder="Ollama: http://localhost:11434 or OpenAI-compatible: http://localhost:1234/v1">
                                     </div>
-                                    <p class="setting-description">Connect to LM Studio or local OpenAI-compatible server. Leave empty to use Gemini.</p>
+                                    <p class="setting-description">For Ollama, use http://localhost:11434. Leave empty to use Gemini unless Provider Type is Ollama.</p>
                                 </div>
                                 <div class="setting-item full-width">
                                     <label for="setting-local-ai-model">Local AI Model ID</label>
                                     <div class="input-with-button">
-                                        <input type="text" id="setting-local-ai-model" placeholder="e.g., local-model">
+                                        <input type="text" id="setting-local-ai-model" placeholder="e.g., qwen3:14b or gemma3:12b">
                                     </div>
                                     <p class="setting-description">The model ID configured in your local server.</p>
                                 </div>
@@ -444,6 +444,7 @@
                                     <label for="setting-provider-type">Provider Type</label>
                                     <select id="setting-provider-type">
                                         <option value="gemini">Google Gemini</option>
+                                        <option value="ollama">Ollama Local</option>
                                         <option value="openai">OpenAI / Compatible</option>
                                         <option value="anthropic">Anthropic Claude</option>
                                         <option value="custom">Custom Endpoint</option>

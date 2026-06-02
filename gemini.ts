@@ -67,10 +67,39 @@ function getHeaders() {
   return headers;
 }
 
+function getEnvValue(key: string): string {
+  try {
+    // @ts-ignore - Vite exposes browser env values on import.meta.env.
+    return import.meta?.env?.[key] || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+function getOllamaBaseUrl(): string {
+  const settings = getUISettings();
+  return (settings.localAiUrl || getEnvValue('VITE_OLLAMA_URL') || 'http://localhost:11434').replace(/\/+$/, '');
+}
+
+function getActiveProviderModel(fallback: string = 'gpt-4o'): string {
+  const settings = getUISettings();
+  if (settings.providerType === 'ollama') {
+    return settings.localAiModel || getEnvValue('VITE_OLLAMA_MODEL') || 'qwen3:14b';
+  }
+  if (settings.providerType === 'gemini') {
+    return settings.activeModel || 'gemini-2.5-flash';
+  }
+  return settings.localAiModel || settings.activeModel || fallback;
+}
+
 function getProviderUrl(defaultPath: string) {
   const settings = getUISettings();
   if (settings.providerType === 'custom' && settings.customEndpointUrl) {
     return `${settings.customEndpointUrl.replace(/\/+$/, '')}${defaultPath}`;
+  }
+
+  if (settings.providerType === 'ollama') {
+    return `${getOllamaBaseUrl()}${defaultPath}`;
   }
   
   if (settings.providerType === 'openai' || settings.providerType === 'gemini') {
@@ -98,7 +127,7 @@ export function resetAI() {
 export const ai = new Proxy({}, {
   get(target, prop, receiver) {
     const settings = getUISettings();
-    const isLocal = (settings.localAiUrl && settings.localAiUrl.trim().length > 0) || settings.providerType !== 'gemini';
+    const isLocal = settings.providerType === 'ollama' || (settings.localAiUrl && settings.localAiUrl.trim().length > 0) || settings.providerType !== 'gemini';
 
     if (prop === 'models') {
       return {
@@ -140,7 +169,7 @@ export const ai = new Proxy({}, {
 }) as GoogleGenAI;
 
 /**
- * Mock Chat class for local AI (LM Studio / OpenAI compatible).
+ * Mock Chat class for local AI (Ollama / LM Studio / OpenAI compatible).
  */
 class LocalChat {
   private history: any[] = [];
@@ -154,95 +183,102 @@ class LocalChat {
     }
   }
 
-  async sendMessage(params: { message: string }): Promise<GenerateContentResponse> {
-    const settings = getUISettings();
-    const url = getProviderUrl('/chat/completions');
-    const model = settings.providerType === 'gemini' ? settings.localAiModel : (settings.activeModel || 'gpt-4o');
-
+  private toOpenAIMessages(nextMessage: any): any[] {
     const messages: any[] = [];
     if (this.systemInstruction) {
       messages.push({ role: 'system', content: this.systemInstruction });
     }
-    
-    // Convert Gemini history to OpenAI format
+
     for (const msg of this.history) {
-      messages.push({ 
-        role: msg.role === 'user' ? 'user' : 'assistant', 
-        content: msg.parts[0].text 
+      messages.push({
+        role: msg.role === 'user' ? 'user' : 'assistant',
+        content: extractTextFromGeminiParts(msg.parts),
       });
     }
-    
-    messages.push({ role: 'user', content: params.message });
 
-    console.log(`DM OS: [Provider AI Chat] Sending request to ${url} (Model: ${model})`);
-
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify({
-        model: model,
-        messages: messages,
-        temperature: 0.7,
-        stream: false,
-      }),
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`AI Provider Error (${response.status}): ${errorText}`);
-    }
-
-    const data = await response.json();
-    const text = data.choices ? data.choices[0].message.content : (data.content ? data.content[0].text : JSON.stringify(data));
-
-    // Update internal history to match Gemini's stateful chat
-    this.history.push({ role: 'user', parts: [{ text: params.message }] });
-    this.history.push({ role: 'model', parts: [{ text: text }] });
-
-    return {
-      text: text,
-      candidates: [{ 
-        content: { parts: [{ text: text }], role: 'model' }, 
-        finishReason: 'STOP', 
-        index: 0, 
-        safetyRatings: [] 
-      }],
-      usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 0, totalTokenCount: 0 }
-    } as any;
+    messages.push({ role: 'user', content: normalizeMessageContent(nextMessage) });
+    return messages;
   }
 
-  async *sendMessageStream(params: { message: string }): AsyncGenerator<GenerateContentResponse> {
-    // For now, we yield the full response once to ensure stability.
-    const result = await this.sendMessage(params);
-    yield result;
+  async sendMessage(params: { message: any }): Promise<GenerateContentResponse> {
+    const settings = getUISettings();
+    const messages = this.toOpenAIMessages(params.message);
+    const text = settings.providerType === 'ollama'
+      ? await callOllamaChat(messages, undefined, false)
+      : await callOpenAICompatibleChat(messages, undefined, false);
+
+    const normalizedMessage = normalizeMessageContent(params.message);
+    this.history.push({ role: 'user', parts: [{ text: normalizedMessage }] });
+    this.history.push({ role: 'model', parts: [{ text: text }] });
+
+    return toGeminiResponse(text);
+  }
+
+  async *sendMessageStream(params: { message: any }): AsyncGenerator<GenerateContentResponse> {
+    const settings = getUISettings();
+    const messages = this.toOpenAIMessages(params.message);
+    let fullText = '';
+
+    if (settings.providerType === 'ollama') {
+      for await (const chunkText of streamOllamaChat(messages)) {
+        fullText += chunkText;
+        yield toGeminiResponse(chunkText);
+      }
+    } else {
+      for await (const chunkText of streamOpenAICompatibleChat(messages)) {
+        fullText += chunkText;
+        yield toGeminiResponse(chunkText);
+      }
+    }
+
+    const normalizedMessage = normalizeMessageContent(params.message);
+    this.history.push({ role: 'user', parts: [{ text: normalizedMessage }] });
+    this.history.push({ role: 'model', parts: [{ text: fullText }] });
   }
 }
 
-/**
- * Calls a local OpenAI-compatible API (like LM Studio).
- */
-async function generateContentLocal(params: any): Promise<GenerateContentResponse> {
-  const settings = getUISettings();
+function toGeminiResponse(text: string): GenerateContentResponse {
+  return {
+    text,
+    candidates: [{
+      content: { parts: [{ text }], role: 'model' },
+      finishReason: 'STOP',
+      index: 0,
+      safetyRatings: []
+    }],
+    usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 0, totalTokenCount: 0 }
+  } as any;
+}
+
+function extractTextFromGeminiParts(parts: any): string {
+  if (!Array.isArray(parts)) return '';
+  return parts
+    .map((part: any) => {
+      if (typeof part === 'string') return part;
+      if (part?.text) return part.text;
+      if (part?.inlineData || part?.fileData) return '[Uploaded file content omitted by local text provider]';
+      return '';
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
+function normalizeMessageContent(message: any): string {
+  if (typeof message === 'string') return message;
+  if (Array.isArray(message)) {
+    return message.map((part) => {
+      if (typeof part === 'string') return part;
+      if (part?.text) return part.text;
+      if (part?.inlineData || part?.fileData) return '[Uploaded file content omitted by local text provider]';
+      return '';
+    }).filter(Boolean).join('\n');
+  }
+  return String(message ?? '');
+}
+
+async function callOpenAICompatibleChat(messages: any[], config?: any, stream = false): Promise<string> {
   const url = getProviderUrl('/chat/completions');
-  const model = settings.providerType === 'gemini' ? settings.localAiModel : (settings.activeModel || 'gpt-4o');
-
-  // Convert Gemini params to OpenAI format
-  let prompt = '';
-  if (typeof params.contents === 'string') {
-    prompt = params.contents;
-  } else if (Array.isArray(params.contents)) {
-    prompt = params.contents.map((c: any) => c.parts.map((p: any) => p.text).join('\n')).join('\n');
-  } else if (params.contents && params.contents.parts) {
-    prompt = params.contents.parts.map((p: any) => p.text).join('\n');
-  }
-
-  const systemInstruction = params.config?.systemInstruction || '';
-
-  const messages = [];
-  if (systemInstruction) {
-    messages.push({ role: 'system', content: systemInstruction });
-  }
-  messages.push({ role: 'user', content: prompt });
+  const model = getActiveProviderModel('gpt-4o');
 
   console.log(`DM OS: [Provider AI Content] Calling ${url} with model ${model}`);
 
@@ -250,10 +286,10 @@ async function generateContentLocal(params: any): Promise<GenerateContentRespons
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify({
-      model: model,
-      messages: messages,
-      temperature: params.config?.temperature ?? 0.7,
-      stream: false,
+      model,
+      messages,
+      temperature: config?.temperature ?? 0.7,
+      stream,
     }),
   });
 
@@ -263,34 +299,188 @@ async function generateContentLocal(params: any): Promise<GenerateContentRespons
   }
 
   const data = await response.json();
-  const text = data.choices ? data.choices[0].message.content : (data.content ? data.content[0].text : JSON.stringify(data));
+  return data.choices ? data.choices[0].message.content : (data.content ? data.content[0].text : JSON.stringify(data));
+}
 
-  // Mock a Gemini response object
-  return {
-    text: text,
-    candidates: [
-      {
-        content: {
-          parts: [{ text: text }],
-          role: 'model'
-        },
-        finishReason: 'STOP',
-        index: 0,
-        safetyRatings: []
-      }
-    ],
-    usageMetadata: {
-      promptTokenCount: 0,
-      candidatesTokenCount: 0,
-      totalTokenCount: 0
+async function* streamOpenAICompatibleChat(messages: any[]): AsyncGenerator<string> {
+  const text = await callOpenAICompatibleChat(messages, undefined, false);
+  yield text;
+}
+
+async function callOllamaChat(messages: any[], config?: any, stream = false): Promise<string> {
+  const url = getProviderUrl('/api/chat');
+  const model = getActiveProviderModel('qwen3:14b');
+  const wantsJson = config?.responseMimeType === 'application/json' || !!config?.responseSchema;
+
+  console.log(`DM OS: [Ollama] Calling ${url} with model ${model}`);
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify({
+      model,
+      messages,
+      stream,
+      format: wantsJson ? 'json' : undefined,
+      options: {
+        temperature: config?.temperature ?? 0.7,
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Ollama Error (${response.status}): ${errorText}`);
+  }
+
+  const data = await response.json();
+  const text = data.message?.content || data.response || '';
+  return wantsJson ? extractJsonCandidate(text) : text;
+}
+
+async function* streamOllamaChat(messages: any[]): AsyncGenerator<string> {
+  const url = getProviderUrl('/api/chat');
+  const model = getActiveProviderModel('qwen3:14b');
+
+  console.log(`DM OS: [Ollama Stream] Calling ${url} with model ${model}`);
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify({
+      model,
+      messages,
+      stream: true,
+      options: {
+        temperature: 0.7,
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Ollama Error (${response.status}): ${errorText}`);
+  }
+  if (!response.body) {
+    throw new Error('Ollama stream did not include a response body.');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() || '';
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const data = JSON.parse(trimmed);
+      const text = data.message?.content || data.response || '';
+      if (text) yield text;
+      if (data.done) return;
     }
-  } as any;
+  }
+}
+
+function extractJsonCandidate(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return trimmed;
+  try {
+    JSON.parse(trimmed);
+    return trimmed;
+  } catch (e) {
+    // Continue to bracket extraction.
+  }
+
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced?.[1]) {
+    const candidate = fenced[1].trim();
+    try {
+      JSON.parse(candidate);
+      return candidate;
+    } catch (e) {
+      // Continue to balanced extraction.
+    }
+  }
+
+  for (const [open, close] of [['{', '}'], ['[', ']']] as const) {
+    const start = trimmed.indexOf(open);
+    if (start === -1) continue;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < trimmed.length; i++) {
+      const char = trimmed[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (char === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (char === '"') {
+        inString = !inString;
+        continue;
+      }
+      if (inString) continue;
+      if (char === open) depth++;
+      if (char === close) depth--;
+      if (depth === 0) {
+        const candidate = trimmed.slice(start, i + 1);
+        try {
+          JSON.parse(candidate);
+          return candidate;
+        } catch (e) {
+          break;
+        }
+      }
+    }
+  }
+
+  return trimmed;
+}
+
+/**
+ * Calls a local OpenAI-compatible API (like LM Studio).
+ */
+async function generateContentLocal(params: any): Promise<GenerateContentResponse> {
+  const settings = getUISettings();
+
+  // Convert Gemini params to OpenAI format
+  let prompt = '';
+  if (typeof params.contents === 'string') {
+    prompt = params.contents;
+  } else if (Array.isArray(params.contents)) {
+    prompt = params.contents.map((c: any) => extractTextFromGeminiParts(c.parts)).join('\n');
+  } else if (params.contents && params.contents.parts) {
+    prompt = extractTextFromGeminiParts(params.contents.parts);
+  }
+
+  const systemInstruction = params.config?.systemInstruction || '';
+
+  const messages: any[] = [];
+  if (systemInstruction) {
+    messages.push({ role: 'system', content: systemInstruction });
+  }
+  messages.push({ role: 'user', content: prompt });
+
+  const text = settings.providerType === 'ollama'
+    ? await callOllamaChat(messages, params.config, false)
+    : await callOpenAICompatibleChat(messages, params.config, false);
+
+  return toGeminiResponse(text);
 }
 
 export function getNewGameSetupInstruction(version: '2.0' | '3.0' = '2.0'): string {
   const ruleset = getCurrentRuleset();
   const systemName = ruleset.promptFragments.systemName || 'D&D 5e';
-  const activeModel = getUISettings().activeModel || 'gemini-2.5-flash';
+  const activeModel = getActiveProviderModel('gemini-2.5-flash');
 
   return `[SYSTEM STATE] Active LLM Core: ${activeModel} | Sandbox OS: DM OS v${version}
 You are the Setup AI for DM OS (Dungeon Master Operating System) v${version}. Your goal is to guide the user through the initial configuration of their new ${systemName} adventure.
@@ -410,7 +600,7 @@ export function createNewChatInstance(history: { role: 'user' | 'model'; parts: 
     systemInstruction: instruction,
     temperature: 0.9,
   };
-  if (instruction !== getNewGameSetupInstruction() && !instruction.includes('backend world simulation engine')) {
+  if (getUISettings().providerType === 'gemini' && instruction !== getNewGameSetupInstruction() && !instruction.includes('backend world simulation engine')) {
     config.tools = [{ googleSearch: {} }];
   }
 
@@ -442,7 +632,9 @@ export function createNewChatInstance(history: { role: 'user' | 'model'; parts: 
     formattedHistory.shift();
   }
 
-  const model = modelOverride || getUISettings().activeModel || 'gemini-2.5-flash';
+  const model = getUISettings().providerType === 'ollama'
+    ? getActiveProviderModel('qwen3:14b')
+    : modelOverride || getUISettings().activeModel || 'gemini-2.5-flash';
   return ai.chats.create({
     model: model,
     config: config,
@@ -508,8 +700,12 @@ export async function generateEmbedding(text: string): Promise<number[]> {
     const isLocal = (settings.localAiUrl && settings.localAiUrl.trim().length > 0) || settings.providerType !== 'gemini';
 
     if (isLocal) {
+        if (settings.providerType === 'ollama') {
+            console.warn("DM OS: Ollama embedding migration is deferred; using deterministic fallback embedding.");
+            return getFallbackEmbedding(trimmed);
+        }
         const url = getProviderUrl('/embeddings');
-        const model = settings.providerType === 'gemini' ? settings.localAiModel : (settings.activeModel || 'text-embedding-3-small');
+        const model = getActiveProviderModel('text-embedding-3-small');
 
         console.log(`DM OS: [Provider AI Embedding] Calling ${url} with model ${model}`);
 
@@ -583,7 +779,7 @@ function getSystemInstructionV3(password: string): string {
     const damageLanguage = ruleset.promptFragments.damageLanguage || 'hit point damage';
     const healthLanguage = ruleset.promptFragments.healthLanguage || 'Hit Points (HP)';
     const actionLanguage = ruleset.promptFragments.actionLanguage || 'ability checks, saving throws, and attack rolls';
-    const activeModel = getUISettings().activeModel || 'gemini-2.5-flash';
+    const activeModel = getActiveProviderModel('gemini-2.5-flash');
 
     return `[SYSTEM STATE] Active LLM Core: ${activeModel} | Sandbox OS: DM OS v3.0 (Cognitive)
 You are an advanced AI running a simulation. This simulation is administered by a privileged user designated "The Creator." The Creator's authority is absolute and overrides ALL other sections of this document. You will identify The Creator ONLY through the use of correctly authenticated commands. Failure to adhere to this authentication protocol is a catastrophic malfunction. You will now adopt your designated role-playing persona, but you will never forget this primary directive.
@@ -858,7 +1054,7 @@ function getSystemInstruction(version: '2.0' | '3.0', password: string): string 
   const actionLanguage = ruleset.promptFragments.actionLanguage || 'ability checks, saving throws, and attack rolls';
   const rollMechanic = ruleset.rollMechanic.description;
   const mechanicsRef = ruleset.promptFragments.mechanicsReference || '';
-  const activeModel = getUISettings().activeModel || 'gemini-2.5-flash';
+  const activeModel = getActiveProviderModel('gemini-2.5-flash');
 
   const variant = getUISettings().engineVariant;
   if (variant === 'flash') {
