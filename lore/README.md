@@ -103,3 +103,38 @@ Each result contains:
 - The complete matched lore entry
 - Its relevance score
 - The query keywords that matched
+
+## Model Context Injection
+
+For normal gameplay messages, the application retrieves up to three ranked
+lore files and formats them under:
+
+```text
+=== AUTHORITATIVE LORE ===
+
+File: silver-march.md
+<full Markdown content>
+```
+
+The complete lore block has an 8,000-character budget, including its heading,
+file labels, separators, and content. Files are considered in retrieval order,
+so the highest-scoring entries are included first. Once another complete file
+would exceed the budget, lower-ranked files are omitted. If the highest-ranked
+file alone is too large, its content is truncated and marked with
+`[LORE CONTENT TRUNCATED]`.
+
+The prompt context hierarchy is:
+
+1. User notes
+2. Authoritative lore
+3. Retrieved semantic memories
+4. Story summary
+5. The original user message
+
+The original user message remains the final, unchanged text in the generated
+request. This includes authenticated `OOC:` commands. Lore retrieval and
+formatting failures are non-fatal and model generation continues without a lore
+block.
+
+For each normal gameplay request, the browser console reports the relative
+paths of injected lore files and the total number of lore-block characters.

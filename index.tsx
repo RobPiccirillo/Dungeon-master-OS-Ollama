@@ -166,7 +166,12 @@ import {
   resetAI,
   generateEmbedding
 } from './gemini';
-import { loadLoreEntries } from './lore';
+import { loadLoreEntries, retrieveRelevantLore } from './lore';
+import {
+  buildAuthoritativeLoreBlock,
+  DEFAULT_LORE_RESULT_LIMIT
+} from './lore-context';
+import { buildGenerationMessage } from './prompt-context';
 
 // --- Platform Compatibility Helpers (he/Yn) ---
 /**
@@ -880,6 +885,29 @@ async function handleFormSubmit(e: Event) {
 
     try {
       const context = getUserContext();
+
+      let loreContext = buildAuthoritativeLoreBlock([]);
+      try {
+        const loreMatches = retrieveRelevantLore(
+          userInput,
+          DEFAULT_LORE_RESULT_LIMIT
+        );
+        loreContext = buildAuthoritativeLoreBlock(loreMatches);
+      } catch (loreError) {
+        console.warn(
+          '[LORE] Retrieval failed, proceeding without authoritative lore.',
+          loreError
+        );
+      }
+
+      const injectedLoreFiles =
+        loreContext.injectedFiles.length > 0
+          ? loreContext.injectedFiles.join(', ')
+          : '(none)';
+      console.info(
+        `[LORE] Injected files: ${injectedLoreFiles}; ` +
+        `total characters: ${loreContext.totalCharacters}.`
+      );
       
       // WFGY-Lite: Semantic Memory Retrieval
       let relevantMemories: string[] = [];
@@ -890,22 +918,13 @@ async function handleFormSubmit(e: Event) {
           console.warn("Memory recall failed, proceeding without context.", memErr);
       }
       
-      let messageWithContext = userInput;
-      let contextBlock = "";
-      
-      if (context.length > 0) {
-          contextBlock += `\nUser Notes:\n${context.join('\n')}`;
-      }
-      if (relevantMemories.length > 0) {
-          contextBlock += `\nRetrieved Memories from Semantic Tree:\n${relevantMemories.join('\n')}`;
-      }
-      if (currentSession.storySummary) {
-          contextBlock += `\nStory Summary (Long-term Memory):\n${currentSession.storySummary}`;
-      }
-      
-      if (contextBlock) {
-          messageWithContext = `(System: Context Injection:\n${contextBlock}\n)\n\n${userInput}`;
-      }
+      const messageWithContext = buildGenerationMessage({
+        userInput,
+        userContext: context,
+        authoritativeLoreBlock: loreContext.block,
+        relevantMemories,
+        storySummary: currentSession.storySummary || '',
+      });
 
       let responseText = '';
       let attempts = 0;
