@@ -32,6 +32,14 @@ export function migrateAndValidateSession(session: any): ChatSession {
 
   newSession.adminPassword = typeof session.adminPassword === 'string' ? session.adminPassword : undefined;
   newSession.personaId = typeof session.personaId === 'string' ? session.personaId : 'purist';
+  newSession.loreUniverseId =
+    typeof session.loreUniverseId === 'string'
+      ? session.loreUniverseId
+      : undefined;
+  newSession.loreUniverseConfirmed =
+    typeof session.loreUniverseConfirmed === 'boolean'
+      ? session.loreUniverseConfirmed
+      : false;
 
   if (
     session.creationPhase === 'guided' ||

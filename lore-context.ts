@@ -10,7 +10,7 @@ export interface LoreContextResult {
 }
 
 function formatLoreEntry(match: LoreMatch): string {
-  return `File: ${match.entry.fileName}\n${match.entry.content}`;
+  return `File: ${match.entry.relativePath}\n${match.entry.content}`;
 }
 
 export function buildAuthoritativeLoreBlock(
@@ -45,7 +45,7 @@ export function buildAuthoritativeLoreBlock(
 
     if (sections.length > 0) break;
 
-    const prefix = `${header}\n\nFile: ${match.entry.fileName}\n`;
+    const prefix = `${header}\n\nFile: ${match.entry.relativePath}\n`;
     const truncationMarker = '\n[LORE CONTENT TRUNCATED]';
     const availableContentCharacters =
       budget - prefix.length - truncationMarker.length;

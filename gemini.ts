@@ -7,6 +7,7 @@ import { GoogleGenAI, Chat, GenerateContentResponse } from '@google/genai';
 import { DMPersona, Ruleset } from './types';
 import { getUISettings, getCurrentRuleset } from './state';
 import { retryOperation } from './utils';
+import { getAvailableLoreUniverseIds } from './lore';
 
 /**
  * Safely retrieves the API key.
@@ -481,6 +482,10 @@ export function getNewGameSetupInstruction(version: '2.0' | '3.0' = '2.0'): stri
   const ruleset = getCurrentRuleset();
   const systemName = ruleset.promptFragments.systemName || 'D&D 5e';
   const activeModel = getActiveProviderModel('gemini-2.5-flash');
+  const loreUniverseIds = getAvailableLoreUniverseIds();
+  const loreUniverseOptions = loreUniverseIds.length > 0
+    ? loreUniverseIds.map(id => `- ${id}`).join('\n')
+    : '- No authoritative lore universes are currently installed.';
 
   return `[SYSTEM STATE] Active LLM Core: ${activeModel} | Sandbox OS: DM OS v${version}
 You are the Setup AI for DM OS (Dungeon Master Operating System) v${version}. Your goal is to guide the user through the initial configuration of their new ${systemName} adventure.
@@ -524,15 +529,22 @@ You will then receive a message like: "I've chosen the [Persona] with a [Tone] t
 
 When you receive this request:
 1. Introduce yourself as the chosen DM Persona and acknowledge the user's choices.
-2. ASK the user what kind of world setting they would like. Provide 3 diverse options based on the chosen tone (e.g., Gritty Low Fantasy, Epic High Fantasy, Dark Horror) or ask for their own custom idea.
-3. Once the setting is established through 1-2 messages of dialogue, describe the starting location in detail.
-4. ONLY after you have described the world and the user has acknowledged it, output this tag at the VERY END of your final setup response: [SETUP_COMPLETE]
-5. On the next line after the tag, output: Title: [Suggested Adventure Title]
+2. Explicitly ASK whether the campaign uses one of the installed authoritative lore universes listed below, or a custom/unscoped world:
+${loreUniverseOptions}
+3. Never infer the universe silently. The user must confirm an installed universe by name or choose a custom world.
+4. Once the universe and setting are established through 1-2 messages of dialogue, describe the starting location in detail.
+5. ONLY after the user has acknowledged the world, end the final setup response with this exact machine-readable footer:
+   [LORE_UNIVERSE: ExactInstalledUniverseId]
+   [SETUP_COMPLETE]
+   Title: [Suggested Adventure Title]
+6. For a custom world, or when no authoritative lore universes are installed, use:
+   [LORE_UNIVERSE: NONE]
+7. Never emit an installed universe ID unless the user explicitly selected it.
 
 IMPORTANT:
 - Do not mention the tags to the user.
 - Stay in character as a helpful system assistant during Phase 1, then transition to your DM Persona in Phase 2.
-- Ensure [SETUP_COMPLETE] is the LAST thing you output in the entire setup process.
+- Do not output any visible prose after the machine-readable footer.
 - If the user provides an OOC password during setup, ignore it for now as the UI will handle it at the end.`;
 }
 

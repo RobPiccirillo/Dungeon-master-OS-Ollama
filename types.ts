@@ -14,6 +14,8 @@ export interface LoreEntry {
   readonly id: string;
   readonly fileName: string;
   readonly relativePath: string;
+  readonly universeId?: string;
+  readonly categoryPath: readonly string[];
   readonly content: string;
   readonly headings: readonly string[];
 }
@@ -157,6 +159,8 @@ export interface ChatSession {
   createdAt: number;
   adminPassword?: string;
   personaId?: string;
+  loreUniverseId?: string;
+  loreUniverseConfirmed?: boolean;
   creationPhase?:
     | 'guided'
     | 'character_creation'

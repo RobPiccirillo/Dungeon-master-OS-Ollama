@@ -166,11 +166,20 @@ import {
   resetAI,
   generateEmbedding
 } from './gemini';
-import { loadLoreEntries, retrieveRelevantLore } from './lore';
+import {
+  getAvailableLoreUniverseIds,
+  loadLoreEntries,
+  retrieveRelevantLore
+} from './lore';
 import {
   buildAuthoritativeLoreBlock,
   DEFAULT_LORE_RESULT_LIMIT
 } from './lore-context';
+import {
+  extractLoreUniverseSelection,
+  resolveLoreUniverseId,
+  stripLoreUniverseMarker
+} from './lore-universe';
 import { buildGenerationMessage } from './prompt-context';
 
 // --- Platform Compatibility Helpers (he/Yn) ---
@@ -397,6 +406,7 @@ How would you like to handle character creation? (Type **1**, **2**, or **3**, o
       isPinned: false,
       createdAt: Date.now(),
       personaId: 'purist', // Default persona
+      loreUniverseConfirmed: false,
       systemVersion: getUISettings().systemVersion || '3.0',
       creationPhase: 'guided',
       settings: {
@@ -633,6 +643,46 @@ async function finalizeSetupAndStartGame(session: ChatSession, title: string, fi
   }
 }
 
+function applySetupLoreUniverse(
+  session: ChatSession,
+  setupResponse: string
+): boolean {
+  const availableUniverseIds = getAvailableLoreUniverseIds();
+
+  if (availableUniverseIds.length === 0) {
+    session.loreUniverseId = undefined;
+    session.loreUniverseConfirmed = true;
+    return true;
+  }
+
+  const selection = extractLoreUniverseSelection(
+    setupResponse,
+    availableUniverseIds
+  );
+
+  if (!selection.valid) return false;
+
+  session.loreUniverseId = selection.universeId;
+  session.loreUniverseConfirmed = true;
+  return true;
+}
+
+function cleanSetupControlText(responseText: string): string {
+  return stripLoreUniverseMarker(responseText)
+    .replace('[SETUP_COMPLETE]', '')
+    .replace(/Title:\s*(.*)/, '')
+    .trim();
+}
+
+function getUniverseConfirmationPrompt(): string {
+  const availableUniverseIds = getAvailableLoreUniverseIds();
+  const universeList = availableUniverseIds.map(id => `- ${id}`).join('\n');
+
+  return availableUniverseIds.length > 0
+    ? `Before we begin, please explicitly choose one installed lore universe or say "custom world":\n${universeList}`
+    : 'Before we begin, please confirm that this is a custom world.';
+}
+
 
 /**
  * MAIN CHAT FORM SUBMISSION
@@ -677,13 +727,6 @@ async function handleFormSubmit(e: Event) {
       chatInput.value = '';
       chatInput.style.height = 'auto';
 
-      if (currentSession.creationPhase === 'quick_start_password') {
-        currentSession.adminPassword = userInput;
-        saveChatHistoryToDB();
-        await finalizeSetupAndStartGame(currentSession, currentSession.title);
-        return;
-      }
-
       if (currentSession.creationPhase === 'guided' || currentSession.creationPhase === 'character_creation' || currentSession.creationPhase === 'character_upload') {
         // Just fall through to send the message to the AI
       }
@@ -704,7 +747,10 @@ async function handleFormSubmit(e: Event) {
         
         // Use a different prompt based on phase
         let messageToSend = userInput;
-        if (currentSession.creationPhase === 'guided_password') {
+        if (
+          currentSession.creationPhase === 'guided_password' ||
+          currentSession.creationPhase === 'quick_start_password'
+        ) {
           currentSession.adminPassword = userInput;
           currentSession.creationPhase = 'world_creation';
           saveChatHistoryToDB();
@@ -712,7 +758,16 @@ async function handleFormSubmit(e: Event) {
           const personaName = dmPersonas.find(p => p.id === currentSession.personaId)?.name || 'DM';
           const tone = currentSession.settings?.tone || 'heroic';
           const narration = currentSession.settings?.narration || 'descriptive';
-          messageToSend = `I've chosen the ${personaName} with a ${tone} tone and ${narration} narration. Now, let's create the world.`;
+          const characterName =
+            typeof currentSession.characterSheet === 'object'
+              ? currentSession.characterSheet.name
+              : undefined;
+          const characterContext = characterName
+            ? ` I will play as ${characterName}.`
+            : '';
+          messageToSend =
+            `I've chosen the ${personaName} with a ${tone} tone and ` +
+            `${narration} narration.${characterContext} Now, let's create the world.`;
         }
 
         const result = await retryOperation(() => geminiChat.sendMessageStream({ message: messageToSend })) as any;
@@ -810,7 +865,17 @@ async function handleFormSubmit(e: Event) {
         if (responseText.includes('[SETUP_COMPLETE]')) {
           const titleMatch = responseText.match(/Title:\s*(.*)/);
           const title = titleMatch?.[1]?.trim() || "New Adventure";
-          const finalSetupText = responseText.replace('[SETUP_COMPLETE]', '').replace(/Title:\s*(.*)/, '').trim();
+          const finalSetupText = cleanSetupControlText(responseText);
+
+          if (!applySetupLoreUniverse(currentSession, responseText)) {
+            const confirmationText =
+              `${finalSetupText}\n\n${getUniverseConfirmationPrompt()}`.trim();
+            modelMessageEl.innerHTML = confirmationText;
+            modelMessage.text = confirmationText;
+            saveChatHistoryToDB();
+            return;
+          }
+
           modelMessageEl.innerHTML = finalSetupText;
           modelMessage.text = finalSetupText;
           await finalizeSetupAndStartGame(currentSession, title, modelMessage);
@@ -887,10 +952,40 @@ async function handleFormSubmit(e: Event) {
       const context = getUserContext();
 
       let loreContext = buildAuthoritativeLoreBlock([]);
+      let loggedLoreScope = currentSession.loreUniverseConfirmed
+        ? 'shared/custom'
+        : 'all/unconfirmed';
       try {
+        const availableUniverseIds = getAvailableLoreUniverseIds();
+        const resolvedUniverseId = currentSession.loreUniverseConfirmed
+          ? resolveLoreUniverseId(
+              currentSession.loreUniverseId,
+              availableUniverseIds
+            )
+          : undefined;
+        const hasInvalidConfirmedScope =
+          currentSession.loreUniverseConfirmed === true &&
+          Boolean(currentSession.loreUniverseId) &&
+          !resolvedUniverseId;
+        const searchAllUniverses =
+          currentSession.loreUniverseConfirmed !== true ||
+          hasInvalidConfirmedScope;
+        loggedLoreScope = hasInvalidConfirmedScope
+          ? 'all/invalid-fallback'
+          : resolvedUniverseId || loggedLoreScope;
+
+        if (hasInvalidConfirmedScope) {
+          console.warn(
+            `[LORE] Session universe "${currentSession.loreUniverseId}" ` +
+            'is unavailable; searching all universes to avoid excluding lore.'
+          );
+        }
+
         const loreMatches = retrieveRelevantLore(
           userInput,
-          DEFAULT_LORE_RESULT_LIMIT
+          DEFAULT_LORE_RESULT_LIMIT,
+          resolvedUniverseId,
+          searchAllUniverses
         );
         loreContext = buildAuthoritativeLoreBlock(loreMatches);
       } catch (loreError) {
@@ -906,7 +1001,8 @@ async function handleFormSubmit(e: Event) {
           : '(none)';
       console.info(
         `[LORE] Injected files: ${injectedLoreFiles}; ` +
-        `total characters: ${loreContext.totalCharacters}.`
+        `total characters: ${loreContext.totalCharacters}; ` +
+        `scope: ${loggedLoreScope}.`
       );
       
       // WFGY-Lite: Semantic Memory Retrieval
@@ -1228,7 +1324,17 @@ async function handleFileUpload(event: Event) {
     if (responseText.includes('[SETUP_COMPLETE]')) {
         const titleMatch = responseText.match(/Title:\s*(.*)/);
         const title = titleMatch?.[1]?.trim() || "New Adventure";
-        const finalSetupText = responseText.replace('[SETUP_COMPLETE]', '').replace(/Title:\s*(.*)/, '').trim();
+        const finalSetupText = cleanSetupControlText(responseText);
+
+        if (!applySetupLoreUniverse(currentSession, responseText)) {
+          const confirmationText =
+            `${finalSetupText}\n\n${getUniverseConfirmationPrompt()}`.trim();
+          modelMessageEl.innerHTML = confirmationText;
+          modelMessage.text = confirmationText;
+          saveChatHistoryToDB();
+          return;
+        }
+
         modelMessageEl.innerHTML = finalSetupText;
         modelMessage.text = finalSetupText;
         await finalizeSetupAndStartGame(currentSession, title, modelMessage);

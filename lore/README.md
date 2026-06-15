@@ -1,10 +1,29 @@
 # Authoritative Lore Files
 
 Place authoritative world lore in this directory as Markdown (`.md`) files.
-Files may also be organized into subdirectories.
+Files should be organized into universe directories and may use category
+subdirectories:
 
-Lore files are loaded when the application starts. They can be searched by the
-lore retrieval subsystem, but they are not yet injected into model prompts.
+```text
+lore/
+|-- ASOIAF/
+|   |-- Characters/
+|   |   |-- Stannis.md
+|   |   `-- Davos.md
+|   |-- Locations/
+|   `-- Events/
+|-- Runeterra/
+|   |-- Champions/
+|   |-- Regions/
+|   `-- Events/
+`-- shared-rules.md
+```
+
+The first directory segment is the universe identifier. Root-level Markdown
+files have no universe identifier and are treated as shared lore.
+
+Lore files are loaded when the application starts, searched by the lore
+retrieval subsystem, and injected into normal gameplay prompts when relevant.
 
 ## Recommended Format
 
@@ -66,12 +85,36 @@ At startup, this file produces a lore entry containing:
 
 - File name: `silver-march.md`
 - Relative path: `silver-march.md`
+- Universe identifier: none, because the file is at the lore root
+- Category path: empty
 - Full Markdown content
 - Extracted headings such as `The Silver March`, `Government`, and `High Aster`
 
-The path relative to this directory is the entry's stable identifier. For
-example, `regions/silver-march.md` has the identifier
-`regions/silver-march.md`.
+The path relative to this directory is the entry's stable identifier.
+
+For universe-scoped lore, `ASOIAF/Characters/Stannis.md` produces:
+
+- Universe identifier: `ASOIAF`
+- Category path: `Characters`
+- Stable identifier: `ASOIAF/Characters/Stannis.md`
+
+README files at any depth are excluded from the lore catalog.
+
+## Universe Scoping
+
+During new-game world setup, the setup DM lists installed lore universes and
+requires the player to explicitly select one or choose a custom world. When
+universe folders are installed, setup does not complete until the model returns
+a validated universe marker. Quick Start follows this world-selection step too.
+
+Retrieval behavior is:
+
+- Confirmed named universe: search that universe plus shared root lore.
+- Confirmed custom world: search shared root lore only.
+- Legacy or unconfirmed session: search all universes so lore is not silently
+  excluded.
+- Confirmed universe that is later removed: warn and search all universes as a
+  safe fallback.
 
 ## Current Retrieval Behavior
 
@@ -112,7 +155,7 @@ lore files and formats them under:
 ```text
 === AUTHORITATIVE LORE ===
 
-File: silver-march.md
+File: ASOIAF/Locations/Dragonstone.md
 <full Markdown content>
 ```
 

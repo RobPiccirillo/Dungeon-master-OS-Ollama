@@ -4,6 +4,7 @@ import {
   buildAuthoritativeLoreBlock,
   DEFAULT_LORE_CHARACTER_BUDGET,
 } from './lore-context.ts';
+import { getLorePathScope } from './lore-universe.ts';
 import { buildGenerationMessage } from './prompt-context.ts';
 import type { LoreMatch } from './types.ts';
 
@@ -13,12 +14,15 @@ function loreMatch(
   score: number = 1
 ): LoreMatch {
   const fileName = relativePath.split('/').pop() || relativePath;
+  const scope = getLorePathScope(relativePath);
 
   return {
     entry: {
       id: relativePath,
       fileName,
       relativePath,
+      universeId: scope.universeId,
+      categoryPath: scope.categoryPath,
       content,
       headings: [],
     },
@@ -36,8 +40,8 @@ test('formats ranked lore files with names and content', () => {
   assert.equal(
     result.block,
     '=== AUTHORITATIVE LORE ===\n\n' +
-    'File: silver-march.md\nSilver March content.\n\n' +
-    'File: high-aster.md\nHigh Aster content.'
+    'File: regions/silver-march.md\nSilver March content.\n\n' +
+    'File: cities/high-aster.md\nHigh Aster content.'
   );
   assert.deepEqual(result.injectedFiles, [
     'regions/silver-march.md',

@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { extractSearchKeywords, rankLoreEntries } from './lore-retrieval.ts';
+import { getLorePathScope } from './lore-universe.ts';
 import type { LoreEntry } from './types.ts';
 
 function loreEntry(
   relativePath: string,
   headings: readonly string[]
 ): LoreEntry {
+  const scope = getLorePathScope(relativePath);
+
   return {
     id: relativePath,
     fileName: relativePath.split('/').pop() || relativePath,
     relativePath,
+    universeId: scope.universeId,
+    categoryPath: scope.categoryPath,
     content: `# ${headings[0] || relativePath}`,
     headings,
   };

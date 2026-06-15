@@ -1,9 +1,16 @@
 import type { LoreEntry, LoreMatch } from './types';
 import { rankLoreEntries } from './lore-retrieval';
+import {
+  filterLoreEntriesByUniverse,
+  filterSharedLoreEntries,
+  getLorePathScope,
+  getLoreUniverseIds as collectLoreUniverseIds,
+  resolveLoreUniverseId,
+} from './lore-universe';
 
 const loreModules = import.meta.glob([
   './lore/**/*.md',
-  '!./lore/README.md',
+  '!./lore/**/README.md',
 ], {
   eager: true,
   import: 'default',
@@ -40,11 +47,14 @@ function createLoreEntry(modulePath: string, rawContent: string): LoreEntry | nu
   }
 
   const fileName = relativePath.split('/').pop() || relativePath;
+  const scope = getLorePathScope(relativePath);
 
   return Object.freeze({
     id: relativePath,
     fileName,
     relativePath,
+    universeId: scope.universeId,
+    categoryPath: scope.categoryPath,
     content,
     headings: extractHeadings(content),
   });
@@ -69,9 +79,27 @@ export function getLoreEntries(): readonly LoreEntry[] {
   return loadedLoreEntries || loadLoreEntries();
 }
 
+export function getAvailableLoreUniverseIds(): readonly string[] {
+  return collectLoreUniverseIds(getLoreEntries());
+}
+
 export function retrieveRelevantLore(
   query: string,
-  topN: number = 3
+  topN: number = 3,
+  universeId?: string,
+  searchAllUniverses: boolean = true
 ): readonly LoreMatch[] {
-  return rankLoreEntries(getLoreEntries(), query, topN);
+  const entries = getLoreEntries();
+  const availableUniverseIds = collectLoreUniverseIds(entries);
+  const resolvedUniverseId = resolveLoreUniverseId(
+    universeId,
+    availableUniverseIds
+  );
+  const scopedEntries = resolvedUniverseId
+    ? filterLoreEntriesByUniverse(entries, resolvedUniverseId)
+    : searchAllUniverses
+      ? entries
+      : filterSharedLoreEntries(entries);
+
+  return rankLoreEntries(scopedEntries, query, topN);
 }
