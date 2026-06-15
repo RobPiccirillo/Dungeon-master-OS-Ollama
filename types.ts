@@ -18,6 +18,12 @@ export interface LoreEntry {
   readonly headings: readonly string[];
 }
 
+export interface LoreMatch {
+  readonly entry: LoreEntry;
+  readonly score: number;
+  readonly matchedKeywords: readonly string[];
+}
+
 export interface GameSettings {
   tone: 'heroic' | 'gritty' | 'comedic';
   narration: 'concise' | 'descriptive' | 'cinematic';

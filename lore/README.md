@@ -3,8 +3,8 @@
 Place authoritative world lore in this directory as Markdown (`.md`) files.
 Files may also be organized into subdirectories.
 
-Lore files are loaded when the application starts. During Phase 1, they are
-cataloged only and are not injected into model prompts.
+Lore files are loaded when the application starts. They can be searched by the
+lore retrieval subsystem, but they are not yet injected into model prompts.
 
 ## Recommended Format
 
@@ -72,3 +72,34 @@ At startup, this file produces a lore entry containing:
 The path relative to this directory is the entry's stable identifier. For
 example, `regions/silver-march.md` has the identifier
 `regions/silver-march.md`.
+
+## Current Retrieval Behavior
+
+Lore retrieval uses deterministic keyword matching. It does not inspect the
+body text and does not use embeddings or vector search.
+
+For a user query, the subsystem:
+
+1. Converts the query to lowercase whole-word tokens.
+2. Removes duplicate terms and common conversational stop words.
+3. Extracts searchable tokens from each Markdown file name, without the `.md`
+   extension.
+4. Extracts searchable tokens from all Markdown headings in each file.
+5. Scores exact, case-insensitive token matches:
+   - Heading match: 2 points
+   - File name match: 1 point
+6. Counts each query token at most once in each field.
+7. Excludes files with a score of zero.
+8. Sorts by descending score, then by relative path for deterministic ties.
+9. Returns only the requested top N entries.
+
+For example, the query `Tell me about HIGH ASTER` becomes the keywords `high`
+and `aster`. A file with a `High Aster` heading receives four points. A file
+named `high-aster.md` receives two points. If both conditions are true, the
+scores are added together.
+
+Each result contains:
+
+- The complete matched lore entry
+- Its relevance score
+- The query keywords that matched

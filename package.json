@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "node --test lore-retrieval.test.ts"
   },
   "dependencies": {
     "@google/genai": "^1.48.0",

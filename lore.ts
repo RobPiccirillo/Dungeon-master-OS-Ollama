@@ -1,4 +1,5 @@
-import type { LoreEntry } from './types';
+import type { LoreEntry, LoreMatch } from './types';
+import { rankLoreEntries } from './lore-retrieval';
 
 const loreModules = import.meta.glob([
   './lore/**/*.md',
@@ -55,7 +56,10 @@ export function loadLoreEntries(): readonly LoreEntry[] {
   const entries = Object.entries(loreModules)
     .map(([modulePath, content]) => createLoreEntry(modulePath, content))
     .filter((entry): entry is LoreEntry => entry !== null)
-    .sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+    .sort((a, b) =>
+      a.relativePath < b.relativePath ? -1 :
+      a.relativePath > b.relativePath ? 1 : 0
+    );
 
   loadedLoreEntries = Object.freeze(entries);
   return loadedLoreEntries;
@@ -63,4 +67,11 @@ export function loadLoreEntries(): readonly LoreEntry[] {
 
 export function getLoreEntries(): readonly LoreEntry[] {
   return loadedLoreEntries || loadLoreEntries();
+}
+
+export function retrieveRelevantLore(
+  query: string,
+  topN: number = 3
+): readonly LoreMatch[] {
+  return rankLoreEntries(getLoreEntries(), query, topN);
 }
