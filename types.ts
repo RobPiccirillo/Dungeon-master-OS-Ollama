@@ -10,6 +10,14 @@ export interface Message {
   hidden?: boolean;
 }
 
+export interface LoreEntry {
+  readonly id: string;
+  readonly fileName: string;
+  readonly relativePath: string;
+  readonly content: string;
+  readonly headings: readonly string[];
+}
+
 export interface GameSettings {
   tone: 'heroic' | 'gritty' | 'comedic';
   narration: 'concise' | 'descriptive' | 'cinematic';

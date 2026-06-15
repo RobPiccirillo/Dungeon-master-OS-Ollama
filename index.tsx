@@ -166,6 +166,7 @@ import {
   resetAI,
   generateEmbedding
 } from './gemini';
+import { loadLoreEntries } from './lore';
 
 // --- Platform Compatibility Helpers (he/Yn) ---
 /**
@@ -1758,6 +1759,8 @@ async function initApp() {
       // This sequential load prevents potential race conditions in initial session recovery.
       await loadChatHistoryFromDB();
       await loadUserContextFromDB();
+      const loreEntries = loadLoreEntries();
+      console.info(`[LORE] Loaded ${loreEntries.length} markdown lore file(s).`);
 
       const [themeId, savedUiSettings, savedPersonaId] = await Promise.all([
         dbGet<string>('dm-os-theme'),
