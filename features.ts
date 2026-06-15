@@ -385,6 +385,16 @@ export async function generateCharacterImage() {
     const session = getCurrentChat();
     if (!session || isGeneratingData()) return;
     
+    // Skip image generation for non-Gemini providers (Ollama, OpenAI, etc.)
+    if (getUISettings().providerType !== 'gemini') {
+        appendMessage({
+            sender: 'system',
+            text: `[SYSTEM INFO]: Image generation is only available with Gemini provider. Your current provider is: ${getUISettings().providerType}. Switch to Gemini in Settings to generate character images.`,
+            hidden: false
+        });
+        return;
+    }
+    
     setGeneratingData(true);
     generateImageBtn.disabled = true;
     characterImagePlaceholder.classList.add('hidden');

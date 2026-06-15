@@ -96,6 +96,7 @@ import {
   customEndpointInput,
   customHeadersInput,
   saveApiKeyBtn,
+  saveSettingsBtn,
   changeUiBtn,
   themeModal,
   closeThemeBtn,
@@ -164,7 +165,8 @@ import {
   getQuickStartCharacterPrompt,
   getChroniclerPrompt,
   resetAI,
-  generateEmbedding
+  generateEmbedding,
+  validateOllamaConnection
 } from './gemini';
 import {
   getAvailableLoreUniverseIds,
@@ -379,6 +381,20 @@ async function startNewChat() {
   closeSidebar();
   chatContainer.innerHTML = ''; // Clear the view immediately
 
+  // Validate provider connection before attempting setup
+  try {
+    if (getUISettings().providerType === 'ollama') {
+      console.log('DM OS: Validating Ollama connection before setup...');
+      await validateOllamaConnection();
+      console.log('DM OS: ✓ Ollama validation passed, proceeding with setup');
+    }
+  } catch (validationError: any) {
+    const errorMsg = validationError instanceof Error ? validationError.message : String(validationError);
+    console.error('DM OS: Validation failed:', errorMsg);
+    appendMessage({ sender: 'error', text: errorMsg });
+    return; // Stop setup if validation fails
+  }
+
   try {
     const version = getUISettings().systemVersion || '3.0';
     const ruleset = getCurrentRuleset();
@@ -421,8 +437,17 @@ How would you like to handle character creation? (Type **1**, **2**, or **3**, o
     saveChatHistoryToDB();
     loadChat(newId);
   } catch (error: any) {
+    const errorMsg = error instanceof Error ? error.message : String(error);
     console.error('New game setup failed:', error);
-    appendMessage({ sender: 'error', text: `Failed to initialize setup: ${error.message}` });
+    console.error('  Error details:', {
+      message: errorMsg,
+      provider: getUISettings().providerType,
+      timestamp: new Date().toISOString()
+    });
+    appendMessage({
+      sender: 'error',
+      text: `Failed to initialize setup: ${errorMsg}. Check console for detailed diagnostics.`
+    });
   }
 }
 
@@ -459,8 +484,8 @@ function loadChat(id: string, force = false) {
         const version = session.systemVersion || '2.0';
         const instruction = persona.getInstruction(session.adminPassword || '', version);
         setGeminiChat(createNewChatInstance(geminiHistory, instruction));
-        // Initialize chronicler for existing games. Explicitly use 'gemini-2.5-flash' for cost/speed.
-        setChroniclerChat(createNewChatInstance([], getChroniclerPrompt(), 'gemini-2.5-flash'));
+        // Initialize chronicler for existing games using active provider (unified with DM provider)
+        setChroniclerChat(createNewChatInstance([], getChroniclerPrompt()));
       }
     } catch (error: any) {
       console.error('Failed to create Gemini chat instance:', error);
@@ -598,8 +623,8 @@ async function finalizeSetupAndStartGame(session: ChatSession, title: string, fi
       }));
 
     setGeminiChat(createNewChatInstance(geminiHistory, instruction));
-    // Initialize the Chronicler AI for the main game. Explicitly use 'gemini-2.5-flash' for cost/speed.
-    setChroniclerChat(createNewChatInstance([], getChroniclerPrompt(), 'gemini-2.5-flash'));
+    // Initialize the Chronicler AI for the main game using active provider (unified with DM provider)
+    setChroniclerChat(createNewChatInstance([], getChroniclerPrompt()));
 
     if (!finalSetupMessage) {
       const kickoffResult = await retryOperation(() => getGeminiChat()!.sendMessageStream({ message: "The setup is complete. Begin the adventure by narrating the opening scene." })) as any;
@@ -745,6 +770,8 @@ async function handleFormSubmit(e: Event) {
         const geminiChat = getGeminiChat();
         if (!geminiChat) throw new Error("Setup AI Error: chat is not initialized.");
         
+        console.log('DM OS: [Setup] Sending user response to setup AI, creationPhase:', currentSession.creationPhase);
+        
         // Use a different prompt based on phase
         let messageToSend = userInput;
         if (
@@ -770,13 +797,19 @@ async function handleFormSubmit(e: Event) {
             `${narration} narration.${characterContext} Now, let's create the world.`;
         }
 
+        console.log('DM OS: [Setup] Calling sendMessageStream with:', messageToSend.substring(0, 100));
         const result = await retryOperation(() => geminiChat.sendMessageStream({ message: messageToSend })) as any;
+        console.log('DM OS: [Setup] sendMessageStream returned, starting to consume stream');
+        
         let responseText = '';
         modelMessageEl.classList.remove('loading');
         modelMessageEl.innerHTML = '';
 
         let lastSaveTime = Date.now();
+        let chunkCount = 0;
         for await (const chunk of result) {
+          chunkCount++;
+          console.log(`DM OS: [Setup] Received chunk ${chunkCount}, size: ${chunk.text?.length || 0}`);
           responseText += chunk.text || '';
           modelMessageEl.innerHTML = responseText;
           modelMessage.text = responseText; // sync with state
@@ -884,14 +917,21 @@ async function handleFormSubmit(e: Event) {
           saveChatHistoryToDB();
         }
       } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error);
+        const errorStack = error instanceof Error ? error.stack : '';
         console.error("Setup AI Error:", error);
+        console.error('  Message:', errorMsg);
+        console.error('  Stack:', errorStack);
+        console.error('  Chat provider:', getUISettings().providerType);
+        console.error('  Chat instance:', getGeminiChat() ? 'exists' : 'NULL');
+        
         modelMessageContainer.remove();
         const msgIndex = currentSession.messages.indexOf(modelMessage);
         if (msgIndex !== -1) {
           currentSession.messages.splice(msgIndex, 1);
           saveChatHistoryToDB();
         }
-        appendMessage({ sender: 'error', text: 'The setup guide seems to have gotten lost. Please try again.' });
+        appendMessage({ sender: 'error', text: `Setup failed: ${errorMsg}. Check console for full error details.` });
       }
       return;
     }
@@ -1765,6 +1805,59 @@ function setupEventListeners() {
                   saveApiKeyBtn.classList.remove('success');
               }, 2000);
           }
+      });
+  }
+
+  if (saveSettingsBtn) {
+      saveSettingsBtn.addEventListener('click', () => {
+          const settings = getUISettings();
+          settings.localAiUrl = localAiUrlInput?.value.trim() || '';
+          settings.localAiModel = localAiModelInput?.value.trim() || '';
+          settings.apiKey = apiKeyInput?.value.trim() || '';
+          
+          if (providerTypeSelect) settings.providerType = providerTypeSelect.value as any;
+          if (settings.providerType === 'ollama') {
+              settings.localAiUrl = settings.localAiUrl || 'http://localhost:11434';
+              settings.localAiModel = settings.localAiModel || 'qwen3:14b';
+          }
+          if (customEndpointInput) settings.customEndpointUrl = customEndpointInput.value.trim();
+          if (customHeadersInput) settings.customHeaderConfig = customHeadersInput.value.trim();
+
+          // Explicitly capture active model settings as well during save configuration
+          if (modelSelect) {
+              if (modelSelect.value === 'custom' && modelCustomInput) {
+                  const val = modelCustomInput.value.trim();
+                  if (val.length > 0) settings.activeModel = val;
+              } else {
+                  settings.activeModel = modelSelect.value;
+              }
+          }
+
+          console.log('DM OS: Saving settings:', {
+              provider: settings.providerType,
+              ollama_url: settings.localAiUrl,
+              ollama_model: settings.localAiModel,
+              endpoint: settings.customEndpointUrl
+          });
+
+          dbSet('dm-os-ui-settings', settings);
+          resetAI(); 
+          
+          // Dynamically clear any old connection error messages from active chat and re-load
+          const currentChat = getCurrentChat();
+          if (currentChat) {
+              currentChat.messages = currentChat.messages.filter(m => m.sender !== 'error');
+              saveChatHistoryToDB();
+              loadChat(currentChat.id, true);
+          }
+          
+          const originalText = saveSettingsBtn.textContent;
+          saveSettingsBtn.textContent = 'Saved!';
+          saveSettingsBtn.classList.add('success');
+          setTimeout(() => {
+              saveSettingsBtn.textContent = originalText;
+              saveSettingsBtn.classList.remove('success');
+          }, 2000);
       });
   }
 

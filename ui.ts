@@ -93,6 +93,7 @@ export const providerTypeSelect = document.getElementById('setting-provider-type
 export const customEndpointInput = document.getElementById('setting-custom-endpoint') as HTMLInputElement;
 export const customHeadersInput = document.getElementById('setting-custom-headers') as HTMLTextAreaElement;
 export const saveApiKeyBtn = document.getElementById('save-api-key-btn') as HTMLButtonElement;
+export const saveSettingsBtn = document.getElementById('save-settings-btn') as HTMLButtonElement;
 export const changeUiBtn = document.getElementById('change-ui-btn') as HTMLButtonElement;
 export const themeModal = document.getElementById('theme-modal') as HTMLElement;
 export const closeThemeBtn = document.getElementById('close-theme-btn') as HTMLButtonElement;

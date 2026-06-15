@@ -103,7 +103,7 @@ function getProviderUrl(defaultPath: string) {
     return `${getOllamaBaseUrl()}${defaultPath}`;
   }
   
-  if (settings.providerType === 'openai' || settings.providerType === 'gemini') {
+  if (settings.providerType === 'openai') {
       const baseUrl = (settings.localAiUrl || 'http://localhost:1234/v1').replace(/\/+$/, '');
       return `${baseUrl}${defaultPath}`;
   }
@@ -113,6 +113,7 @@ function getProviderUrl(defaultPath: string) {
       return `${baseUrl}/messages`;
   }
 
+  // Fallback for unknown or gemini (should not be called for gemini)
   return (settings.localAiUrl || 'http://localhost:1234/v1').replace(/\/+$/, '') + defaultPath;
 }
 
@@ -124,11 +125,56 @@ export function resetAI() {
   console.log("AI Client reset. Next call will use new API Key.");
 }
 
+/**
+ * Validates that Ollama is running and reachable before attempting game initialization.
+ * @returns Promise<boolean> - true if valid, throws error if not reachable
+ */
+export async function validateOllamaConnection(): Promise<boolean> {
+  const settings = getUISettings();
+  if (settings.providerType !== 'ollama') {
+    return true; // Skip validation for non-Ollama providers
+  }
+
+  const url = getOllamaBaseUrl();
+  const model = getActiveProviderModel('qwen3:14b');
+  console.log(`DM OS: [Validation] Checking Ollama connection to ${url} with model ${model}`);
+
+  try {
+    const response = await fetch(`${url}/api/tags`, {
+      method: 'GET',
+      headers: getHeaders(),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Ollama HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    const models = data.models || [];
+    const hasModel = models.some((m: any) => m.name === model || m.name.startsWith(model.split(':')[0]));
+    
+    if (!hasModel && models.length === 0) {
+      throw new Error(`No models available in Ollama. Please pull a model first (e.g., ollama pull ${model})`);
+    }
+    
+    if (!hasModel && models.length > 0) {
+      console.warn(`DM OS: [Validation] Model ${model} not found. Available: ${models.map((m: any) => m.name).join(', ')}`);
+    }
+
+    console.log(`DM OS: [Validation] ✓ Ollama is running with ${models.length} model(s)`);
+    return true;
+  } catch (error) {
+    const errorMsg = error instanceof Error ? error.message : String(error);
+    console.error(`DM OS: [Validation] ✗ Ollama connection failed: ${errorMsg}`);
+    throw new Error(`Cannot connect to Ollama at ${url}: ${errorMsg}. Please ensure Ollama is running.`);
+  }
+}
+
 // Lazily initialize the AI instance.
 export const ai = new Proxy({}, {
   get(target, prop, receiver) {
     const settings = getUISettings();
-    const isLocal = settings.providerType === 'ollama' || (settings.localAiUrl && settings.localAiUrl.trim().length > 0) || settings.providerType !== 'gemini';
+    const isLocal = settings.providerType === 'ollama' || settings.providerType === 'openai' || settings.providerType === 'custom';
 
     if (prop === 'models') {
       return {
@@ -182,12 +228,18 @@ class LocalChat {
     if (config?.history) {
       this.history = config.history;
     }
+    console.log(`DM OS: [LocalChat] Initialized with systemInstruction length: ${this.systemInstruction.length}, history length: ${this.history.length}`);
+    if (!this.systemInstruction) {
+      console.warn('DM OS: [LocalChat] WARNING: systemInstruction is empty or undefined. Config structure:', Object.keys(config || {}));
+    }
   }
 
   private toOpenAIMessages(nextMessage: any): any[] {
     const messages: any[] = [];
     if (this.systemInstruction) {
       messages.push({ role: 'system', content: this.systemInstruction });
+    } else {
+      console.warn('DM OS: [LocalChat.toOpenAIMessages] No system instruction available');
     }
 
     for (const msg of this.history) {
@@ -198,38 +250,58 @@ class LocalChat {
     }
 
     messages.push({ role: 'user', content: normalizeMessageContent(nextMessage) });
+    console.log(`DM OS: [LocalChat.toOpenAIMessages] Built ${messages.length} messages (system + history + user)`);
     return messages;
   }
 
   async sendMessage(params: { message: any }): Promise<GenerateContentResponse> {
+    console.log('DM OS: [LocalChat.sendMessage] Called with message length:', normalizeMessageContent(params.message).length);
     const settings = getUISettings();
     const messages = this.toOpenAIMessages(params.message);
-    const text = settings.providerType === 'ollama'
-      ? await callOllamaChat(messages, undefined, false)
-      : await callOpenAICompatibleChat(messages, undefined, false);
+    console.log(`DM OS: [LocalChat.sendMessage] Prepared ${messages.length} messages for provider`);
+    
+    try {
+      const text = settings.providerType === 'ollama'
+        ? await callOllamaChat(messages, undefined, false)
+        : await callOpenAICompatibleChat(messages, undefined, false);
 
-    const normalizedMessage = normalizeMessageContent(params.message);
-    this.history.push({ role: 'user', parts: [{ text: normalizedMessage }] });
-    this.history.push({ role: 'model', parts: [{ text: text }] });
+      console.log(`DM OS: [LocalChat.sendMessage] Received response (${text.length} chars)`);
+      const normalizedMessage = normalizeMessageContent(params.message);
+      this.history.push({ role: 'user', parts: [{ text: normalizedMessage }] });
+      this.history.push({ role: 'model', parts: [{ text: text }] });
 
-    return toGeminiResponse(text);
+      return toGeminiResponse(text);
+    } catch (error) {
+      console.error('DM OS: [LocalChat.sendMessage] Error during send:', error);
+      throw error;
+    }
   }
 
   async *sendMessageStream(params: { message: any }): AsyncGenerator<GenerateContentResponse> {
+    console.log('DM OS: [LocalChat.sendMessageStream] Starting stream with message length:', normalizeMessageContent(params.message).length);
     const settings = getUISettings();
     const messages = this.toOpenAIMessages(params.message);
     let fullText = '';
+    let chunkCount = 0;
 
-    if (settings.providerType === 'ollama') {
-      for await (const chunkText of streamOllamaChat(messages)) {
-        fullText += chunkText;
-        yield toGeminiResponse(chunkText);
+    try {
+      if (settings.providerType === 'ollama') {
+        for await (const chunkText of streamOllamaChat(messages)) {
+          fullText += chunkText;
+          chunkCount++;
+          yield toGeminiResponse(chunkText);
+        }
+      } else {
+        for await (const chunkText of streamOpenAICompatibleChat(messages)) {
+          fullText += chunkText;
+          chunkCount++;
+          yield toGeminiResponse(chunkText);
+        }
       }
-    } else {
-      for await (const chunkText of streamOpenAICompatibleChat(messages)) {
-        fullText += chunkText;
-        yield toGeminiResponse(chunkText);
-      }
+      console.log(`DM OS: [LocalChat.sendMessageStream] Stream complete (${chunkCount} chunks, ${fullText.length} chars total)`);
+    } catch (error) {
+      console.error('DM OS: [LocalChat.sendMessageStream] Streaming error:', error);
+      throw error;
     }
 
     const normalizedMessage = normalizeMessageContent(params.message);
@@ -313,30 +385,37 @@ async function callOllamaChat(messages: any[], config?: any, stream = false): Pr
   const model = getActiveProviderModel('qwen3:14b');
   const wantsJson = config?.responseMimeType === 'application/json' || !!config?.responseSchema;
 
-  console.log(`DM OS: [Ollama] Calling ${url} with model ${model}`);
+  console.log(`DM OS: [Ollama] Calling ${url} with model ${model}, ${messages.length} messages, stream=${stream}`);
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: getHeaders(),
-    body: JSON.stringify({
-      model,
-      messages,
-      stream,
-      format: wantsJson ? 'json' : undefined,
-      options: {
-        temperature: config?.temperature ?? 0.7,
-      },
-    }),
-  });
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({
+        model,
+        messages,
+        stream,
+        format: wantsJson ? 'json' : undefined,
+        options: {
+          temperature: config?.temperature ?? 0.7,
+        },
+      }),
+    });
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Ollama Error (${response.status}): ${errorText}`);
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error(`DM OS: [Ollama] HTTP ${response.status} error: ${errorText.substring(0, 200)}`);
+      throw new Error(`Ollama Error (${response.status}): ${errorText.substring(0, 500)}`);
+    }
+
+    const data = await response.json();
+    const text = data.message?.content || data.response || '';
+    console.log(`DM OS: [Ollama] Response received, ${text.length} chars`);
+    return wantsJson ? extractJsonCandidate(text) : text;
+  } catch (error) {
+    console.error('DM OS: [Ollama] Call failed:', error instanceof Error ? error.message : String(error));
+    throw error;
   }
-
-  const data = await response.json();
-  const text = data.message?.content || data.response || '';
-  return wantsJson ? extractJsonCandidate(text) : text;
 }
 
 async function* streamOllamaChat(messages: any[]): AsyncGenerator<string> {
