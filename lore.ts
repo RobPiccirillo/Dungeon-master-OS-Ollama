@@ -1,6 +1,9 @@
 import type { LoreEntry } from './types';
 
-const loreModules = import.meta.glob('./lore/**/*.md', {
+const loreModules = import.meta.glob([
+  './lore/**/*.md',
+  '!./lore/README.md',
+], {
   eager: true,
   import: 'default',
   query: '?raw',
