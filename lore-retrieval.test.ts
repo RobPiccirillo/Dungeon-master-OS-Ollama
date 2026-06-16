@@ -16,6 +16,7 @@ function loreEntry(
     relativePath,
     universeId: scope.universeId,
     categoryPath: scope.categoryPath,
+    category: scope.category,
     content: `# ${headings[0] || relativePath}`,
     headings,
   };
@@ -45,7 +46,7 @@ test('ranks heading matches above filename matches', () => {
     [
       {
         path: 'regions/silver-march.md',
-        score: 4,
+        score: 5,
         keywords: ['high', 'aster'],
       },
       {
@@ -78,7 +79,17 @@ test('resolves equal scores deterministically by relative path', () => {
     matches.map(match => match.entry.relativePath),
     ['regions/alpha.md', 'regions/zeta.md']
   );
-  assert.deepEqual(matches.map(match => match.score), [2, 2]);
+  assert.deepEqual(matches.map(match => match.score), [3, 3]);
+});
+
+test('uses the intent boost without letting non-matching files win', () => {
+  const entries = [
+    loreEntry('objects/shelf.md', ['Ancient Shelves']),
+    loreEntry('ASOIAF/Locations/CroftersVillage.md', ['Crofter\'s Village']),
+  ];
+
+  const matches = rankLoreEntries(entries, 'head to Crofter\'s Village', 5);
+  assert.equal(matches[0]?.entry.relativePath, 'ASOIAF/Locations/CroftersVillage.md');
 });
 
 test('limits results to the requested top N entries', () => {
@@ -94,4 +105,29 @@ test('limits results to the requested top N entries', () => {
     ['a.md', 'b.md']
   );
   assert.deepEqual(rankLoreEntries(entries, 'lanternwake', 0), []);
+});
+
+test('prefers location files for movement-focused prompts', () => {
+  const entries = [
+    loreEntry('ASOIAF/Characters/Stannis.md', ['Stannis Baratheon']),
+    loreEntry('ASOIAF/Locations/CroftersVillage.md', ['Crofter\'s Village']),
+  ];
+
+  const matches = rankLoreEntries(entries, 'head to Crofter\'s Village', 5);
+
+  assert.deepEqual(
+    matches.map(match => match.entry.relativePath),
+    ['ASOIAF/Locations/CroftersVillage.md']
+  );
+});
+
+test('boosts faction and religion lore for faith-focused prompts', () => {
+  const entries = [
+    loreEntry('ASOIAF/Characters/Stannis.md', ['Stannis Baratheon']),
+    loreEntry('ASOIAF/FaithOfTheSeven.md', ['Faith of the Seven']),
+  ];
+
+  const matches = rankLoreEntries(entries, 'what does the Faith of the Seven say here?', 5);
+
+  assert.equal(matches[0]?.entry.relativePath, 'ASOIAF/FaithOfTheSeven.md');
 });

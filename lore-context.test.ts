@@ -23,6 +23,7 @@ function loreMatch(
       relativePath,
       universeId: scope.universeId,
       categoryPath: scope.categoryPath,
+      category: scope.category,
       content,
       headings: [],
     },
@@ -81,7 +82,21 @@ test('returns an empty block when no lore matches exist', () => {
     block: '',
     injectedFiles: [],
     totalCharacters: 0,
+    selectedEntries: [],
   });
+});
+
+test('keeps categories balanced when scores are close', () => {
+  const result = buildAuthoritativeLoreBlock([
+    loreMatch('characters/stannis.md', 'Stannis content.', 5),
+    loreMatch('locations/winterfell.md', 'Winterfell content.', 4.7),
+    loreMatch('events/battle.md', 'Battle content.', 4.6),
+  ], 4000);
+
+  assert.deepEqual(
+    result.selectedEntries.map(entry => entry.category),
+    ['character', 'location', 'event']
+  );
 });
 
 test('inserts lore between user notes and existing campaign memory context', () => {

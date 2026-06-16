@@ -55,6 +55,7 @@ function createLoreEntry(modulePath: string, rawContent: string): LoreEntry | nu
     relativePath,
     universeId: scope.universeId,
     categoryPath: scope.categoryPath,
+    category: scope.category,
     content,
     headings: extractHeadings(content),
   });

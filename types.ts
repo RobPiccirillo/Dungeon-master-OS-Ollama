@@ -16,15 +16,31 @@ export interface LoreEntry {
   readonly relativePath: string;
   readonly universeId?: string;
   readonly categoryPath: readonly string[];
+  readonly category?: LoreCategory;
   readonly content: string;
   readonly headings: readonly string[];
 }
+
+export type LoreCategory =
+  | 'character'
+  | 'location'
+  | 'event'
+  | 'faction_or_shared'
+  | 'shared';
 
 export interface LoreMatch {
   readonly entry: LoreEntry;
   readonly score: number;
   readonly matchedKeywords: readonly string[];
+  readonly intent?: QueryIntent;
 }
+
+export type QueryIntent =
+  | 'character'
+  | 'location'
+  | 'event'
+  | 'faction_or_religion'
+  | 'general';
 
 export interface GameSettings {
   tone: 'heroic' | 'gritty' | 'comedic';

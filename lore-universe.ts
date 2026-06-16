@@ -1,4 +1,4 @@
-import type { LoreEntry } from './types.ts';
+import type { LoreCategory, LoreEntry } from './types.ts';
 
 export interface LoreUniverseSelection {
   readonly found: boolean;
@@ -9,19 +9,45 @@ export interface LoreUniverseSelection {
 export function getLorePathScope(relativePath: string): {
   readonly universeId?: string;
   readonly categoryPath: readonly string[];
+  readonly category: LoreCategory;
 } {
   const pathParts = relativePath.split('/').filter(Boolean);
+  const fileName = pathParts[pathParts.length - 1] || relativePath;
+  const lowerPath = relativePath.toLowerCase();
+
+  const inferCategory = (): LoreCategory => {
+    const firstFolder = pathParts[1]?.toLowerCase() || '';
+    const target = `${firstFolder} ${fileName.toLowerCase()} ${lowerPath}`;
+
+    if (/characters?|people|npcs?/.test(target)) return 'character';
+    if (/locations?|places?/.test(target)) return 'location';
+    if (/events?|chronicle|timeline|history|battle|war|siege|raid/.test(target)) return 'event';
+    if (/houses?|factions?|religion|faith|faiths|order|orders|church|sept|guild|brotherhood/.test(target)) {
+      return 'faction_or_shared';
+    }
+
+    if (pathParts.length <= 1) {
+      if (/faith|r'hllor|rhlor|seven|house|order|sept|brotherhood|guild/.test(target)) {
+        return 'faction_or_shared';
+      }
+      return 'shared';
+    }
+
+    return 'shared';
+  };
 
   if (pathParts.length <= 1) {
     return Object.freeze({
       universeId: undefined,
       categoryPath: Object.freeze([]),
+      category: inferCategory(),
     });
   }
 
   return Object.freeze({
     universeId: pathParts[0],
     categoryPath: Object.freeze(pathParts.slice(1, -1)),
+    category: inferCategory(),
   });
 }
 

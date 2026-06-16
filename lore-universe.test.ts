@@ -20,6 +20,7 @@ function loreEntry(relativePath: string): LoreEntry {
     relativePath,
     universeId: scope.universeId,
     categoryPath: scope.categoryPath,
+    category: scope.category,
     content: relativePath,
     headings: [],
   };
@@ -36,10 +37,12 @@ test('derives universe and category scope from nested lore paths', () => {
   assert.deepEqual(getLorePathScope('ASOIAF/Characters/Stannis.md'), {
     universeId: 'ASOIAF',
     categoryPath: ['Characters'],
+    category: 'character',
   });
   assert.deepEqual(getLorePathScope('shared-rules.md'), {
     universeId: undefined,
     categoryPath: [],
+    category: 'shared',
   });
 });
 

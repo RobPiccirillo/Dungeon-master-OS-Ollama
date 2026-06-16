@@ -1039,10 +1039,19 @@ async function handleFormSubmit(e: Event) {
         loreContext.injectedFiles.length > 0
           ? loreContext.injectedFiles.join(', ')
           : '(none)';
+      const injectedLoreDetails =
+        loreContext.selectedEntries.length > 0
+          ? loreContext.selectedEntries
+              .map(entry =>
+                `${entry.path} [${entry.category}] score=${entry.score.toFixed(2)} chars=${entry.injectedCharacters}${entry.truncated ? ' truncated' : ''}`
+              )
+              .join(' | ')
+          : '(none)';
       console.info(
         `[LORE] Injected files: ${injectedLoreFiles}; ` +
         `total characters: ${loreContext.totalCharacters}; ` +
-        `scope: ${loggedLoreScope}.`
+        `scope: ${loggedLoreScope}; ` +
+        `details: ${injectedLoreDetails}.`
       );
       
       // WFGY-Lite: Semantic Memory Retrieval
