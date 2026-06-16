@@ -399,12 +399,65 @@ export function renderSetupChoices() {
   currentSession.messages.push(choiceMessage);
 }
 
+function normalizeSkillList(value: unknown): Array<{ name: string; proficient: boolean }> {
+  if (Array.isArray(value)) {
+    return value
+      .map(skill => {
+        if (typeof skill === 'string') {
+          return { name: skill, proficient: false };
+        }
+        if (typeof skill === 'object' && skill !== null) {
+          const rawSkill = skill as { name?: unknown; proficient?: unknown };
+          return {
+            name: String(rawSkill.name || 'Unnamed Skill'),
+            proficient: Boolean(rawSkill.proficient),
+          };
+        }
+        return null;
+      })
+      .filter((skill): skill is { name: string; proficient: boolean } => skill !== null);
+  }
+
+  if (typeof value === 'object' && value !== null) {
+    return Object.entries(value as Record<string, unknown>)
+      .map(([name, proficient]) => ({
+        name,
+        proficient: Boolean(proficient),
+      }));
+  }
+
+  return [];
+}
+
+function normalizeMarkdownList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value
+      .map(item => String(item).trim())
+      .filter(Boolean);
+  }
+
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed ? [trimmed] : [];
+  }
+
+  if (typeof value === 'object' && value !== null) {
+    return Object.values(value as Record<string, unknown>)
+      .map(item => String(item).trim())
+      .filter(Boolean);
+  }
+
+  return [];
+}
+
 export function renderCharacterSheet(data: CharacterSheetData) {
   if (!characterSheetDisplay) return;
 
   const ruleset = getCurrentRuleset();
   const identity = data.identity || {};
   const stats = data.stats || { primaryStats: {}, resources: {}, derivedStats: {}, tags: {} };
+  const skills = normalizeSkillList((data as any).skills);
+  const featuresAndTraits = normalizeMarkdownList((data as any).featuresAndTraits);
 
   const identityLine = [
     (identity as any).race,
@@ -430,11 +483,11 @@ export function renderCharacterSheet(data: CharacterSheetData) {
     .map(([name, val]) => `- **${name}:** ${val}`)
     .join('\n');
 
-  const skillsMd = (data.skills || [])
+  const skillsMd = skills
     .map(skill => `- [${skill.proficient ? 'x' : ' '}] ${skill.name}`)
     .join('\n');
 
-  const featuresMd = (data.featuresAndTraits || [])
+  const featuresMd = featuresAndTraits
     .map(feature => `- ${feature}`)
     .join('\n');
 

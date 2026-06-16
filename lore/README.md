@@ -149,7 +149,7 @@ Each result contains:
 
 ## Model Context Injection
 
-For normal gameplay messages, the application retrieves up to three ranked
+For normal gameplay messages, the application retrieves up to five ranked
 lore files and formats them under:
 
 ```text
@@ -159,7 +159,7 @@ File: ASOIAF/Locations/Dragonstone.md
 <full Markdown content>
 ```
 
-The complete lore block has an 8,000-character budget, including its heading,
+The complete lore block has a 12,000-character budget, including its heading,
 file labels, separators, and content. Files are considered in retrieval order,
 so the highest-scoring entries are included first. Once another complete file
 would exceed the budget, lower-ranked files are omitted. If the highest-ranked

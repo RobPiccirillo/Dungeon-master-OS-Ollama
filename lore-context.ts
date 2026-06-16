@@ -1,7 +1,7 @@
 import type { LoreMatch } from './types.ts';
 
-export const DEFAULT_LORE_RESULT_LIMIT = 3;
-export const DEFAULT_LORE_CHARACTER_BUDGET = 8_000;
+export const DEFAULT_LORE_RESULT_LIMIT = 5;
+export const DEFAULT_LORE_CHARACTER_BUDGET = 12_000;
 
 export interface LoreContextResult {
   readonly block: string;
