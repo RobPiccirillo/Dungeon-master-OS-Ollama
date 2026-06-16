@@ -29,6 +29,13 @@ test('extracts unique case-insensitive whole-word keywords', () => {
   );
 });
 
+test('splits CamelCase and apostrophes into stable keywords', () => {
+  assert.deepEqual(
+    extractSearchKeywords("Crofter'sVillage FaithOfR'hllor BattleOfTheBlackwater"),
+    ['crofter', 'village', 'faith', 'hllor', 'battle', 'blackwater']
+  );
+});
+
 test('ranks heading matches above filename matches', () => {
   const entries = [
     loreEntry('locations/high-aster.md', ['Capital City']),
@@ -130,4 +137,25 @@ test('boosts faction and religion lore for faith-focused prompts', () => {
   const matches = rankLoreEntries(entries, 'what does the Faith of the Seven say here?', 5);
 
   assert.equal(matches[0]?.entry.relativePath, 'ASOIAF/FaithOfTheSeven.md');
+});
+
+test('ranks real Stannis, location, and faith files across a mixed prompt', () => {
+  const entries = [
+    loreEntry('ASOIAF/Characters/Stannis.md', ['Stannis Baratheon']),
+    loreEntry('ASOIAF/Locations/CroftersVillage.md', ['Crofter\'s Village']),
+    loreEntry('ASOIAF/Religion/FaithOfR\'hllor.md', ['Faith of R\'hllor']),
+  ];
+
+  const matches = rankLoreEntries(
+    entries,
+    'Tell me about Stannis at Crofter\'s Village and the Faith of R\'hllor',
+    5
+  );
+
+  const paths = matches.map(match => match.entry.relativePath);
+
+  assert.equal(paths.length, 3);
+  assert.ok(paths.includes('ASOIAF/Characters/Stannis.md'));
+  assert.ok(paths.includes('ASOIAF/Locations/CroftersVillage.md'));
+  assert.ok(paths.includes('ASOIAF/Religion/FaithOfR\'hllor.md'));
 });

@@ -1,7 +1,7 @@
 import type { LoreCategory, LoreMatch } from './types.ts';
 
 export const DEFAULT_LORE_RESULT_LIMIT = 5;
-export const DEFAULT_LORE_CHARACTER_BUDGET = 12_000;
+export const DEFAULT_LORE_CHARACTER_BUDGET = 40000;
 
 export interface LoreContextResult {
   readonly block: string;
@@ -18,8 +18,8 @@ export interface LoreInjection {
   readonly truncated: boolean;
 }
 
-const PER_FILE_CHARACTER_BUDGET = 3200;
-const DIVERSITY_SCORE_WINDOW = 1;
+const PER_FILE_CHARACTER_BUDGET = 10000;
+const DIVERSITY_SCORE_WINDOW = 2;
 
 function formatLoreEntry(
   match: LoreMatch,

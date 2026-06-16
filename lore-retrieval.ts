@@ -34,12 +34,21 @@ const STOP_WORDS = new Set([
   'who',
 ]);
 
+function normalizeSearchText(value: string): string {
+  return value
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/'s\b/gi, ' ')
+    .replace(/'/g, ' ')
+    .replace(/[_-]+/g, ' ');
+}
+
 export function extractSearchKeywords(value: string): readonly string[] {
-  const tokens = value.toLowerCase()
+  const tokens = normalizeSearchText(value).toLowerCase()
     .match(/[\p{L}\p{N}]+/gu) || [];
 
   return Object.freeze(
-    [...new Set(tokens.filter(token => !STOP_WORDS.has(token)))]
+    [...new Set(tokens.filter(token => token.length > 1 && !STOP_WORDS.has(token)))]
   );
 }
 
