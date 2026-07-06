@@ -37,6 +37,79 @@ function extractHeadings(content: string): readonly string[] {
   return Object.freeze(headings);
 }
 
+function normalizeMetadataKey(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function extractLoreMetadata(content: string): {
+  readonly primaryName?: string;
+  readonly aliases: readonly string[];
+} {
+  const lines = content.split(/\r?\n/);
+  const aliases: string[] = [];
+  let primaryName: string | undefined;
+  let inAliases = false;
+  let inMetadataWindow = false;
+
+  for (let index = 0; index < lines.length && index < 80; index++) {
+    const rawLine = lines[index];
+    const line = rawLine.trim();
+
+    if (/^#{2,6}\s/.test(line)) break;
+    if (!line) {
+      if (inAliases) inAliases = false;
+      continue;
+    }
+
+    if (/^---+$/.test(line)) {
+      inMetadataWindow = true;
+      inAliases = false;
+      continue;
+    }
+
+    const nameMatch = line.match(/^(name|title)\s*:\s*(.+)$/i);
+    if (nameMatch) {
+      const value = nameMatch[2].trim();
+      if (value && !primaryName) primaryName = value;
+      continue;
+    }
+
+    if (/^aliases\s*:\s*$/i.test(line)) {
+      inMetadataWindow = true;
+      inAliases = true;
+      continue;
+    }
+
+    if (inAliases) {
+      const aliasMatch = line.match(/^-\s*(.+)$/);
+      if (aliasMatch) {
+        aliases.push(aliasMatch[1].trim());
+        continue;
+      }
+      inAliases = false;
+    }
+
+    if (inMetadataWindow) {
+      const inlineAliasesMatch = line.match(/^aliases\s*:\s*(.+)$/i);
+      if (inlineAliasesMatch) {
+        aliases.push(
+          ...inlineAliasesMatch[1]
+            .split(',')
+            .map(item => item.trim())
+            .filter(Boolean)
+        );
+      }
+    }
+  }
+
+  return Object.freeze({
+    primaryName,
+    aliases: Object.freeze(
+      [...new Set(aliases.filter(Boolean))]
+    ),
+  });
+}
+
 function createLoreEntry(modulePath: string, rawContent: string): LoreEntry | null {
   const relativePath = normalizeLorePath(modulePath);
   const content = rawContent.trim();
@@ -48,6 +121,7 @@ function createLoreEntry(modulePath: string, rawContent: string): LoreEntry | nu
 
   const fileName = relativePath.split('/').pop() || relativePath;
   const scope = getLorePathScope(relativePath);
+  const metadata = extractLoreMetadata(content);
 
   return Object.freeze({
     id: relativePath,
@@ -56,6 +130,8 @@ function createLoreEntry(modulePath: string, rawContent: string): LoreEntry | nu
     universeId: scope.universeId,
     categoryPath: scope.categoryPath,
     category: scope.category,
+    primaryName: metadata.primaryName,
+    aliases: metadata.aliases,
     content,
     headings: extractHeadings(content),
   });

@@ -36,8 +36,8 @@ retrieval subsystem, and injected into normal gameplay prompts when relevant.
 - Keep authoritative facts separate from campaign events or player actions.
 - Use UTF-8 encoded Markdown.
 
-Metadata blocks, aliases, embeddings, and vector-search fields are not
-supported yet.
+Name/alias blocks at the top of a file are supported. Embeddings and
+vector-search fields are not supported yet.
 
 ## Example
 
@@ -118,28 +118,22 @@ Retrieval behavior is:
 
 ## Current Retrieval Behavior
 
-Lore retrieval uses deterministic keyword matching. It does not inspect the
-body text and does not use embeddings or vector search.
+Lore retrieval is deterministic and label-driven. It does not inspect the body
+text and does not use embeddings or vector search.
 
 For a user query, the subsystem:
 
-1. Converts the query to lowercase whole-word tokens.
-2. Removes duplicate terms and common conversational stop words.
-3. Extracts searchable tokens from each Markdown file name, without the `.md`
-   extension.
-4. Extracts searchable tokens from all Markdown headings in each file.
-5. Scores exact, case-insensitive token matches:
-   - Heading match: 2 points
-   - File name match: 1 point
-6. Counts each query token at most once in each field.
-7. Excludes files with a score of zero.
-8. Sorts by descending score, then by relative path for deterministic ties.
-9. Returns only the requested top N entries.
+1. Normalizes the query into tokens and removes common conversational noise.
+2. Tries explicit `name:` and `aliases:` labels first.
+3. If no explicit label matches exist, falls back to headings and the file name.
+4. Scores exact, case-insensitive token-sequence matches.
+5. Applies simple universe/category intent weighting after a label match is
+   found.
+6. Sorts by descending score, then by relative path for deterministic ties.
+7. Returns only the requested top N entries.
 
-For example, the query `Tell me about HIGH ASTER` becomes the keywords `high`
-and `aster`. A file with a `High Aster` heading receives four points. A file
-named `high-aster.md` receives two points. If both conditions are true, the
-scores are added together.
+This keeps curated names and aliases as the main retrieval signal while
+preserving a small fallback path for files that only have a title or heading.
 
 Each result contains:
 

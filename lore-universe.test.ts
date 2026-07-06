@@ -21,6 +21,8 @@ function loreEntry(relativePath: string): LoreEntry {
     universeId: scope.universeId,
     categoryPath: scope.categoryPath,
     category: scope.category,
+    primaryName: relativePath.split('/').pop()?.replace(/\.md$/i, ''),
+    aliases: [],
     content: relativePath,
     headings: [],
   };

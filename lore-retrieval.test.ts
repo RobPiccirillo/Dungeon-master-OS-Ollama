@@ -17,6 +17,8 @@ function loreEntry(
     universeId: scope.universeId,
     categoryPath: scope.categoryPath,
     category: scope.category,
+    primaryName: undefined,
+    aliases: [],
     content: `# ${headings[0] || relativePath}`,
     headings,
   };
@@ -26,6 +28,13 @@ test('extracts unique case-insensitive whole-word keywords', () => {
   assert.deepEqual(
     extractSearchKeywords('Tell me ABOUT High-Aster, high!'),
     ['high', 'aster']
+  );
+});
+
+test('filters meta conversation words from search keywords', () => {
+  assert.deepEqual(
+    extractSearchKeywords('In Character, it would be wise to wait with you.'),
+    ['wise', 'wait']
   );
 });
 
@@ -53,12 +62,12 @@ test('ranks heading matches above filename matches', () => {
     [
       {
         path: 'regions/silver-march.md',
-        score: 5,
+        score: 13,
         keywords: ['high', 'aster'],
       },
       {
         path: 'locations/high-aster.md',
-        score: 2,
+        score: 7,
         keywords: ['high', 'aster'],
       },
     ]
@@ -86,7 +95,7 @@ test('resolves equal scores deterministically by relative path', () => {
     matches.map(match => match.entry.relativePath),
     ['regions/alpha.md', 'regions/zeta.md']
   );
-  assert.deepEqual(matches.map(match => match.score), [3, 3]);
+  assert.deepEqual(matches.map(match => match.score), [12, 12]);
 });
 
 test('uses the intent boost without letting non-matching files win', () => {
@@ -137,6 +146,23 @@ test('boosts faction and religion lore for faith-focused prompts', () => {
   const matches = rankLoreEntries(entries, 'what does the Faith of the Seven say here?', 5);
 
   assert.equal(matches[0]?.entry.relativePath, 'ASOIAF/FaithOfTheSeven.md');
+});
+
+test('does not reward boilerplate character phrases by themselves', () => {
+  const entries = [
+    loreEntry('ASOIAF/Characters/Stannis.md', ['Stannis Baratheon']),
+    loreEntry('ASOIAF/Characters/Sansa.md', ['Sansa Stark']),
+  ];
+
+  assert.deepEqual(rankLoreEntries(entries, 'In Character:', 5), []);
+});
+
+test('ignores unrelated fallback titles when no alias matches exist', () => {
+  const entries = [
+    loreEntry('ASOIAF/Religion/Beacon.md', ['Beacon of Hope']),
+  ];
+
+  assert.deepEqual(rankLoreEntries(entries, 'head to light', 5), []);
 });
 
 test('ranks real Stannis, location, and faith files across a mixed prompt', () => {

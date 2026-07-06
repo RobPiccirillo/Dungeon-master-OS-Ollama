@@ -24,6 +24,8 @@ function loreMatch(
       universeId: scope.universeId,
       categoryPath: scope.categoryPath,
       category: scope.category,
+      primaryName: fileName.replace(/\.md$/i, ''),
+      aliases: [],
       content,
       headings: [],
     },

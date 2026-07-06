@@ -1,5 +1,12 @@
 # DM System Guide: The Faith of R'hllor
 
+aliases:
+  - r'hllor
+  - lord of light
+  - God of Flame and Shadow
+  - heart of fire
+  - red god
+
 ## 1. Sensory & Ritual Baseline
 * **Atmosphere:** Stinging brimstone, heavy woodsmoke, burning pine pitch, and the sickeningly sweet aroma of roasted char. The rhythmic crackle of massive bonfires and fanatical chanting of *"The night is dark and full of terrors."*
 * **Aesthetic:** Blinding orange and blood-red hues, leaping shadows that move with independent intent, and red silk robes. A stark contrast between intense heat and the supernatural cold of the coming winter.

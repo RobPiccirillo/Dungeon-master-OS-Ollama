@@ -1,5 +1,11 @@
 # DM System Guide: The Faith of the Seven
 
+aliases:
+  - the faith
+  - faith of the seven
+  - the seven
+
+
 ## 1. Sensory & Ritual Baseline
 * **Atmosphere:** Heavy incense (myrrh/lavender), thousands of melting beeswax candles, and the scent of polished mahogany or marble dust. Echoing, seven-part choral harmonies and crystal chimes at dawn, noon, and dusk. 
 * **Aesthetic:** Rainbows cast across stone floors via stained-glass crystals, alabaster statues, and the omnipresent geometric motif of the **seven-pointed star**.

@@ -17,6 +17,8 @@ export interface LoreEntry {
   readonly universeId?: string;
   readonly categoryPath: readonly string[];
   readonly category?: LoreCategory;
+  readonly primaryName?: string;
+  readonly aliases: readonly string[];
   readonly content: string;
   readonly headings: readonly string[];
 }
